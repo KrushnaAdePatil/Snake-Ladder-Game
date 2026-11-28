@@ -1,10 +1,11 @@
 """
 Terminal Live Game Board for Snake & Ladder
-Features live board updates, ANSI coloring, ASCII dice rendering, and board visualization.
+Features live board updates, ANSI coloring, ASCII dice rendering, and automated or interactive modes.
 """
 
 import os
 import sys
+import time
 from typing import Dict, List, Optional
 from game_engine import SnakeAndLadderGame, MoveResult, Player, square_to_grid
 
@@ -29,6 +30,8 @@ C_BLUE = "\033[94m"
 C_MAGENTA = "\033[95m"
 C_CYAN = "\033[96m"
 C_WHITE = "\033[97m"
+C_BG_DARK = "\033[40m"
+C_BG_GRAY = "\033[100m"
 
 PLAYER_TERMINAL_COLORS = [
     f"{C_BOLD}{C_RED}",
@@ -99,6 +102,7 @@ class TerminalRenderer:
         """
         Builds the 10x10 ASCII grid with 100 tiles, snake warnings, ladder markers, and players.
         """
+        # Map squares to occupying players
         players_at_square: Dict[int, List[Player]] = {}
         for p in self.game.players:
             if p.position > 0:
@@ -112,11 +116,15 @@ class TerminalRenderer:
         lines.append(f"{C_BOLD}{C_CYAN}{'='*81}{C_RESET}")
         lines.append(horizontal_border)
 
+        # 10 rows from top (row 0: 100-91) down to bottom (row 9: 1-10)
         for row in range(10):
+            # Line 1: Square number + snake/ladder tag
+            # Line 2: Player markers
             line1_parts = ["|"]
             line2_parts = ["|"]
 
             for col in range(10):
+                # Calculate square from row and col
                 bottom_row = 9 - row
                 if bottom_row % 2 == 1:
                     col_in_row = 9 - col
@@ -124,6 +132,7 @@ class TerminalRenderer:
                     col_in_row = col
                 sq = (bottom_row * 10) + col_in_row + 1
 
+                # Top sub-cell
                 sq_str = f"{sq:3d}"
                 tag = ""
                 if sq in self.game.snakes:
@@ -143,6 +152,7 @@ class TerminalRenderer:
 
                 line1_parts.append(cell_top + "|")
 
+                # Bottom sub-cell: player pawns
                 occupants = players_at_square.get(sq, [])
                 if not occupants:
                     cell_bot = " " * cell_w
@@ -152,6 +162,7 @@ class TerminalRenderer:
                         p_color = PLAYER_TERMINAL_COLORS[(occ.id - 1) % len(PLAYER_TERMINAL_COLORS)]
                         markers.append(f"{p_color}P{occ.id}{C_RESET}")
                     joined_markers = " ".join(markers)
+                    # Visible length calculation
                     raw_len = len(" ".join([f"P{occ.id}" for occ in occupants]))
                     pad_left = (cell_w - raw_len) // 2
                     pad_right = cell_w - raw_len - pad_left
@@ -168,6 +179,7 @@ class TerminalRenderer:
     def render_legend(self) -> str:
         lines = []
         lines.append(f"{C_BOLD}LEGEND:{C_RESET}  {C_GREEN}^XX{C_RESET} = Ladder up to XX | {C_RED}vXX{C_RESET} = Snake down to XX | {C_YELLOW}★100{C_RESET} = Finish Goal")
+        # List of snakes & ladders
         snakes_str = ", ".join([f"{k}->{v}" for k, v in sorted(self.game.snakes.items())])
         ladders_str = ", ".join([f"{k}->{v}" for k, v in sorted(self.game.ladders.items())])
         lines.append(f"{C_DIM}🪜 Ladders: {ladders_str}{C_RESET}")
@@ -182,6 +194,7 @@ class TerminalRenderer:
 
         for i, p in enumerate(self.game.players):
             color = PLAYER_TERMINAL_COLORS[i % len(PLAYER_TERMINAL_COLORS)]
+            marker = f"P{p.id}"
             pos_str = "Start (0)" if p.position == 0 else str(p.position)
             is_active = "◄ TURN" if (p == self.game.current_player and not self.game.is_game_over) else ""
             lines.append(
@@ -212,3 +225,74 @@ class TerminalRenderer:
         out.append(f"  {dice_lines[3]}")
         out.append(f"  {dice_lines[4]}")
         return "\n".join(out)
+
+
+def run_terminal_game(
+    num_players: int = 2,
+    player_names: Optional[List[str]] = None,
+    auto_mode: bool = False,
+    delay_sec: float = 0.6,
+):
+    """
+    Runs the terminal live game loop.
+    """
+    if player_names is None:
+        player_names = [f"Player {i+1}" for i in range(num_players)]
+
+    game = SnakeAndLadderGame(player_names=player_names)
+    renderer = TerminalRenderer(game)
+    last_move: Optional[MoveResult] = None
+
+    while not game.is_game_over:
+        clear_screen()
+        print(renderer.render_board())
+        print()
+        print(renderer.render_legend())
+        print()
+        print(renderer.render_players_status())
+        print()
+        print(renderer.render_last_move(last_move))
+        print()
+
+        curr_p = game.current_player
+        p_color = PLAYER_TERMINAL_COLORS[(curr_p.id - 1) % len(PLAYER_TERMINAL_COLORS)]
+
+        if auto_mode:
+            print(f"{p_color}[AUTO] {curr_p.name}'s turn... Rolling dice in {delay_sec:.1f}s...{C_RESET}")
+            time.sleep(delay_sec)
+        else:
+            try:
+                input(f"{p_color}{curr_p.name}'s turn! Press [Enter] to roll the dice (or 'q' to quit)...{C_RESET}")
+            except (KeyboardInterrupt, EOFError):
+                print("\nGame exited by user.")
+                return
+
+        last_move = game.play_turn()
+
+    # Final Winner Screen
+    clear_screen()
+    print(renderer.render_board())
+    print()
+    print(renderer.render_players_status())
+    print()
+    print(f"{C_BOLD}{C_YELLOW}{'='*81}{C_RESET}")
+    print(f"{C_BOLD}{C_YELLOW}              🏆🎉 C H A M P I O N   D E C L A R E D ! 🎉🏆{C_RESET}")
+    print(f"{C_BOLD}{C_GREEN}       Congratulations {game.winner.name}! You won in {game.winner.rolls_count} dice rolls!{C_RESET}")
+    print(f"{C_BOLD}{C_YELLOW}{'='*81}{C_RESET}")
+    print(f"Stats:")
+    print(f"  Total Game Turns: {game.turn_number}")
+    print(f"  Ladders Climbed by Winner: {game.winner.ladders_climbed}")
+    print(f"  Snakes Bitten by Winner: {game.winner.snakes_bitten}")
+    print()
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Snake & Ladder Terminal Game")
+    parser.add_argument("--auto", action="store_true", help="Run simulation automatically without pressing Enter")
+    parser.add_argument("--delay", type=float, default=0.5, help="Delay between turns in auto mode (seconds)")
+    parser.add_argument("--players", type=int, default=2, choices=[2, 3, 4], help="Number of players (2-4)")
+
+    args = parser.parse_args()
+    run_terminal_game(num_players=args.players, auto_mode=args.auto, delay_sec=args.delay)
