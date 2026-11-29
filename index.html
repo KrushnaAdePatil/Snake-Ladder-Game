@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🐍 Snake & Ladder - Classic Board Game</title>
+  <style>
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: rgba(30, 41, 59, 0.85);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --accent-green: #10b981;
+      --accent-yellow: #f59e0b;
+      --accent-red: #ef4444;
+      --board-border: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: linear-gradient(135deg, #0b1120 0%, #1e1b4b 50%, #0f172a 100%);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    header h1 {
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(to right, #60a5fa, #34d399, #fbbf24);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    header p {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      margin-top: 4px;
+    }
+
+    .main-layout {
+      display: flex;
+      flex-direction: row;
+      gap: 24px;
+      max-width: 1200px;
+      width: 100%;
+      align-items: flex-start;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    /* Board Container */
+    .board-wrapper {
+      position: relative;
+      background: #000;
+      padding: 8px;
+      border-radius: 16px;
+      box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.7),
+                  0 0 0 1px var(--card-border);
+    }
+
+    canvas#boardCanvas {
+      display: block;
+      border-radius: 10px;
+      background: #f8fafc;
+      width: 620px;
+      height: 620px;
+      max-width: 90vw;
+      max-height: 90vw;
+    }
+
+    /* Control Sidebar */
+    .sidebar {
+      flex: 1;
+      min-width: 320px;
+      max-width: 400px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+    }
+
+    .turn-badge {
+      font-size: 1.15rem;
+      font-weight: 700;
+      padding: 6px 16px;
+      border-radius: 9999px;
+      background: rgba(59, 130, 246, 0.2);
+      color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      display: inline-block;
+      margin-bottom: 12px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+    }
+
+    button {
+      flex: 1;
+      cursor: pointer;
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: none;
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #3b82f6, #2563eb);
+      color: white;
+    }
+
+    .btn-auto {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: white;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>🐍 Snake & Ladder Game 🪜</h1>
+    <p>Simulate random dice rolls, climb ladders, avoid snake bites, and reach 100 to win!</p>
+  </header>
+
+  <div class="main-layout">
+    <div class="board-wrapper">
+      <canvas id="boardCanvas" width="620" height="620"></canvas>
+    </div>
+
+    <div class="sidebar">
+      <div class="card" style="text-align: center;">
+        <div id="turnBadge" class="turn-badge">Turn: Player 1</div>
+        <div class="btn-row">
+          <button id="btnRoll" class="btn-primary">🎲 Roll Dice</button>
+          <button id="btnAuto" class="btn-auto">▶ Auto Simulate</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SNAKES = { 17: 7, 54: 34, 62: 19, 64: 60, 87: 24, 93: 73, 95: 75, 99: 78 };
+    const LADDERS = { 4: 14, 9: 31, 20: 38, 28: 84, 40: 59, 51: 67, 63: 81, 71: 91 };
+
+    function squareToGrid(sq) {
+      const bottomRow = Math.floor((sq - 1) / 10);
+      const colInRow = (sq - 1) % 10;
+      const col = (bottomRow % 2 === 1) ? (9 - colInRow) : colInRow;
+      const row = 9 - bottomRow;
+      return { row, col };
+    }
+
+    const canvas = document.getElementById("boardCanvas");
+    const ctx = canvas.getContext("2d");
+    const TILE_SIZE = canvas.width / 10;
+
+    function squareCoords(sq) {
+      const { row, col } = squareToGrid(sq);
+      return {
+        x: col * TILE_SIZE + TILE_SIZE / 2,
+        y: row * TILE_SIZE + TILE_SIZE / 2
+      };
+    }
+
+    function drawBoard() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw Squares
+      const PASTELS = ["#f8fafc", "#e2e8f0", "#f1f5f9", "#e0e7ff"];
+      for (let sq = 1; sq <= 100; sq++) {
+        const { row, col } = squareToGrid(sq);
+        const x = col * TILE_SIZE;
+        const y = row * TILE_SIZE;
+
+        let bg = PASTELS[(row + col) % PASTELS.length];
+        if (sq === 100) bg = "#fef08a";
+        if (sq === 1) bg = "#bae6fd";
+
+        ctx.fillStyle = bg;
+        ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+
+        ctx.fillStyle = (sq === 100) ? "#854d0e" : (sq === 1 ? "#0369a1" : "#475569");
+        ctx.font = (sq === 100 || sq === 1) ? "bold 11px sans-serif" : "bold 10px sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(sq === 100 ? "★100" : (sq === 1 ? "1 START" : String(sq)), x + 4, y + 4);
+      }
+
+      // Draw Ladders
+      for (const [startSqStr, endSq] of Object.entries(LADDERS)) {
+        const startSq = parseInt(startSqStr);
+        const p1 = squareCoords(startSq);
+        const p2 = squareCoords(endSq);
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const len = Math.hypot(dx, dy);
+        if (len === 0) continue;
+
+        const nx = -dy / len * 10;
+        const ny = dx / len * 10;
+
+        ctx.strokeStyle = "#b45309";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(p1.x + nx, p1.y + ny);
+        ctx.lineTo(p2.x + nx, p2.y + ny);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(p1.x - nx, p1.y - ny);
+        ctx.lineTo(p2.x - nx, p2.y - ny);
+        ctx.stroke();
+
+        const rungs = Math.max(3, Math.floor(len / 22));
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 3;
+        for (let i = 1; i < rungs; i++) {
+          const t = i / rungs;
+          ctx.beginPath();
+          ctx.moveTo(p1.x + dx * t + nx, p1.y + dy * t + ny);
+          ctx.lineTo(p1.x + dx * t - nx, p1.y + dy * t - ny);
+          ctx.stroke();
+        }
+      }
+
+      // Draw Snakes
+      for (const [headSqStr, tailSq] of Object.entries(SNAKES)) {
+        const headSq = parseInt(headSqStr);
+        const pHead = squareCoords(headSq);
+        const pTail = squareCoords(tailSq);
+        const dx = pTail.x - pHead.x;
+        const dy = pTail.y - pHead.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist === 0) continue;
+
+        const nx = -dy / dist;
+        const ny = dx / dist;
+
+        ctx.beginPath();
+        const steps = 30;
+        const freq = Math.max(1.5, dist / 80);
+        const amp = Math.min(20, dist * 0.18);
+
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const env = Math.sin(t * Math.PI);
+          const wave = Math.sin(t * Math.PI * freq * 2) * amp * env;
+          const px = pHead.x + dx * t + nx * wave;
+          const py = pHead.y + dy * t + ny * wave;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+
+        ctx.strokeStyle = "#15803d";
+        ctx.lineWidth = 8;
+        ctx.stroke();
+
+        ctx.fillStyle = "#166534";
+        ctx.beginPath();
+        ctx.arc(pHead.x, pHead.y, 11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    drawBoard();
+  </script>
+</body>
+</html>
